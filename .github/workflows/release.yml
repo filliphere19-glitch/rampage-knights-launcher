@@ -77,6 +77,21 @@ jobs:
         if: steps.rel.outputs.fix_notes == ''
         with:
           python-version: "3.12"
+          architecture: x86
+
+      - name: Сборка помощника Steam (32 бит, группа GR1)
+        if: steps.rel.outputs.fix_notes == ''
+        run: |
+          python -c "import struct; assert struct.calcsize('P') == 4, '32-bit Python expected'"
+          python -m pip install --quiet "$(grep -i '^pyinstaller' code/tools/build_requirements.txt)" 2>&1 | tee -a build.log
+          python code/tools/build_steamlink.py 2>&1 | tail -n 20 | tee -a build.log
+          test -f code/dist/rk-steam.exe
+
+      - uses: actions/setup-python@v5
+        if: steps.rel.outputs.fix_notes == ''
+        with:
+          python-version: "3.12"
+          architecture: x64
 
       - name: Сборка exe
         if: steps.rel.outputs.fix_notes == ''
