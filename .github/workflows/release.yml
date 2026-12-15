@@ -1,5 +1,6 @@
 # Сборка и выпуск лаунчера (этап U1 проекта, решение 34).
 # Запуск: изменение release.json в main (делает Claude) или кнопка Run workflow.
+# "draft": true — черновик выпуска (его не видят лаунчеры): пробная сборка.
 # Код берётся из приватного репозитория по ключу только для чтения (секрет CODE_REPO_TOKEN);
 # сюда, в публичный репозиторий, попадают только готовые файлы выпуска; в задачу о сбое —
 # хвост лога без строк исходников из трассировок.
@@ -44,9 +45,11 @@ jobs:
           packs = r.get('packs', [])
           assert all(re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,39}', p) for p in packs), 'packs: имена папок'
           open('notes.md', 'w', encoding='utf-8').write(r.get('notes', ''))
+          draft = r.get('draft', False) is True
           with open(sys.argv[1], 'a') as f:
               f.write(f'ref={ref}\n')
               f.write('packs=' + ' '.join('--pack ' + p for p in packs) + '\n')
+              f.write('draft=' + ('--draft' if draft else '--latest') + '\n')
           " "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4
@@ -97,7 +100,7 @@ jobs:
             exit 1
           fi
           gh release create "${{ steps.out.outputs.tag }}" release/* --repo "${{ github.repository }}" \
-            --title "${{ steps.out.outputs.tag }}" --notes-file notes.md --latest 2>&1 | tee -a build.log
+            --title "${{ steps.out.outputs.tag }}" --notes-file notes.md ${{ steps.rel.outputs.draft }} 2>&1 | tee -a build.log
 
       - name: Сообщить о сбое
         if: failure()
