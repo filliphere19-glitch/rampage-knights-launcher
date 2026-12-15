@@ -113,6 +113,10 @@ jobs:
           assert r.get('ok') and r.get('frozen'), r
           assert r['version'] == rkl.__version__, (r['version'], rkl.__version__)
           print('exe запускается, версия', r['version'], 'кооп', r['coop4'])
+          for k in ('net_python', 'net_windows'):
+              if k in r or rkl.__version__ >= '0.3.6':
+                  print(k, '=', r.get(k))
+                  assert str(r.get(k, '')).startswith('ok'), (k, r.get(k))
           " 2>&1 | tee -a build.log
 
       - name: Папка выпуска
