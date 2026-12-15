@@ -95,7 +95,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "${{ steps.out.outputs.tag }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+          # a test draft with this tag (from "draft": true) is not a release: remove it first
+          gh api "repos/${{ github.repository }}/releases" --jq '.[] | select(.draft and .tag_name == "${{ steps.out.outputs.tag }}") | .id' \
+            | while read -r id; do gh api -X DELETE "repos/${{ github.repository }}/releases/$id"; done
+          if gh api "repos/${{ github.repository }}/releases/tags/${{ steps.out.outputs.tag }}" >/dev/null 2>&1; then
             echo "Выпуск ${{ steps.out.outputs.tag }} уже есть — поднимите __version__ в launcher/rkl/__init__.py" | tee -a build.log
             exit 1
           fi
