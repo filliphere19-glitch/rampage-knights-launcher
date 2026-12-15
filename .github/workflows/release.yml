@@ -1,6 +1,7 @@
 # Сборка и выпуск лаунчера (этап U1 проекта, решение 34).
 # Запуск: изменение release.json в main (делает Claude) или кнопка Run workflow.
 # "draft": true — черновик выпуска (его не видят лаунчеры): пробная сборка.
+# "fix_notes": "<тег>" — только заменить текст уже вышедшего выпуска на "notes", без сборки.
 # Код берётся из приватного репозитория по ключу только для чтения (секрет CODE_REPO_TOKEN);
 # сюда, в публичный репозиторий, попадают только готовые файлы выпуска; в задачу о сбое —
 # хвост лога без строк исходников из трассировок.
@@ -50,9 +51,21 @@ jobs:
               f.write(f'ref={ref}\n')
               f.write('packs=' + ' '.join('--pack ' + p for p in packs) + '\n')
               f.write('draft=' + ('--draft' if draft else '--latest') + '\n')
+              fix = r.get('fix_notes', '')
+              assert fix == '' or re.fullmatch(r'v[0-9.]+', fix), 'fix_notes: тег выпуска'
+              f.write('fix_notes=' + fix + '\n')
           " "$GITHUB_OUTPUT"
 
+      - name: Только поправить текст выпуска
+        if: steps.rel.outputs.fix_notes != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X PATCH "repos/${{ github.repository }}/releases/$(gh api "repos/${{ github.repository }}/releases/tags/${{ steps.rel.outputs.fix_notes }}" --jq .id)" \
+            -F body=@notes.md --jq .tag_name
+
       - uses: actions/checkout@v4
+        if: steps.rel.outputs.fix_notes == ''
         with:
           repository: filliphere19-glitch/rampage-knights-coop-mod
           ref: ${{ steps.rel.outputs.ref }}
@@ -61,15 +74,18 @@ jobs:
           persist-credentials: false
 
       - uses: actions/setup-python@v5
+        if: steps.rel.outputs.fix_notes == ''
         with:
           python-version: "3.12"
 
       - name: Сборка exe
+        if: steps.rel.outputs.fix_notes == ''
         run: |
           python -m pip install --quiet -r code/tools/build_requirements.txt 2>&1 | tee -a build.log
           python code/tools/build_exe.py 2>&1 | tail -n 40 | tee -a build.log
 
       - name: Проверка exe
+        if: steps.rel.outputs.fix_notes == ''
         run: |
           code/dist/RampageKnightsLauncher.exe --selftest "$PWD/selftest.json" || true
           for i in $(seq 1 60); do [ -s selftest.json ] && break; sleep 1; done   # a windowed exe may not be waited for
@@ -85,6 +101,7 @@ jobs:
           " 2>&1 | tee -a build.log
 
       - name: Папка выпуска
+        if: steps.rel.outputs.fix_notes == ''
         id: out
         run: |
           python code/tools/make_release.py --exe code/dist/RampageKnightsLauncher.exe --notes-file notes.md --out release ${{ steps.rel.outputs.packs }} 2>&1 | tee -a build.log
@@ -92,6 +109,7 @@ jobs:
           echo "tag=$(python -c "import json; print(json.load(open('release/rk-update.json', encoding='utf-8'))['tag'])")" >> "$GITHUB_OUTPUT"
 
       - name: Выпуск
+        if: steps.rel.outputs.fix_notes == ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
