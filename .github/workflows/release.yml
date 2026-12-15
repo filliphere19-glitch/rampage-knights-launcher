@@ -1,7 +1,8 @@
 # Сборка и выпуск лаунчера (этап U1 проекта, решение 34).
 # Запуск: изменение release.json в main (делает Claude) или кнопка Run workflow.
 # Код берётся из приватного репозитория по ключу только для чтения (секрет CODE_REPO_TOKEN);
-# сюда, в публичный репозиторий, попадают только готовые файлы выпуска.
+# сюда, в публичный репозиторий, попадают только готовые файлы выпуска; в задачу о сбое —
+# хвост лога без строк исходников из трассировок.
 name: Выпуск
 
 on:
@@ -22,6 +23,8 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"            # Russian text in pipes on Windows
     defaults:
       run:
         shell: bash
@@ -89,6 +92,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if gh release view "${{ steps.out.outputs.tag }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "Выпуск ${{ steps.out.outputs.tag }} уже есть — поднимите __version__ в launcher/rkl/__init__.py" | tee -a build.log
+            exit 1
+          fi
           gh release create "${{ steps.out.outputs.tag }}" release/* --repo "${{ github.repository }}" \
             --title "${{ steps.out.outputs.tag }}" --notes-file notes.md --latest 2>&1 | tee -a build.log
 
@@ -97,5 +104,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          { echo "Прогон: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"; echo; echo '```'; tail -n 60 build.log 2>/dev/null || echo "лога нет — упал шаг до сборки"; echo '```'; } > issue.md
+          { echo "Прогон: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"; echo; echo '```'; grep -v -E '^\s+File "|^\s{4}' build.log 2>/dev/null | tail -n 30 || echo "лога нет — упал шаг до сборки"; echo '```'; } > issue.md
           gh issue create --repo "${{ github.repository }}" --title "Сборка выпуска не удалась (${{ github.run_id }})" --body-file issue.md
