@@ -1,0 +1,70 @@
+# Makes a release from release.json: {"ref", "packs", "notes"}; "test": true builds and checks everything and
+# publishes nothing.
+name: Release
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: [release.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        id: py32
+        with:
+          python-version: "3.12"
+          architecture: x86
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          architecture: x64
+
+      - name: Source
+        env:
+          SOURCE_TOKEN: ${{ secrets.CODE_REPO_TOKEN }}
+        run: python .github/fetch.py release.json
+
+      - name: Build
+        env:
+          RK_PY32: ${{ steps.py32.outputs.python-path }}
+        run: |
+          python - <<'PY'
+          import json, re, subprocess, sys
+          r = json.load(open("release.json", encoding="utf-8"))
+          packs = r.get("packs", [])
+          assert all(re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", p) for p in packs)
+          open("notes.md", "w", encoding="utf-8").write(r.get("notes", ""))
+          sys.exit(subprocess.call([sys.executable, "code/tools/build_release.py", "--out", "out", "--notes-file", "notes.md",
+                                    *(x for p in packs for x in ("--pack", p))]))
+          PY
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.ref }}" != "refs/heads/main" ] || python -c "import json,sys; sys.exit(not json.load(open('release.json', encoding='utf-8')).get('test'))"; then
+            echo "test: nothing is published"; exit 0
+          fi
+          TAG=$(python -c "import json; print(json.load(open('out/rk-update.json', encoding='utf-8'))['tag'])")
+          gh release create "$TAG" out/* --repo "${{ github.repository }}" --title "$TAG" --notes-file notes.md --latest
